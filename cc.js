@@ -328,8 +328,10 @@
   function liftAboveStickyBars(bar) {
     var fixed = [], raf = 0, timer = 0, lkShift = 0;
     function lorikeet(barTop) {
-      var lk = window.lorikeet, btn = lk && lk.$floatingImageButton;
-      bar.style.visibility = barTop !== null && lk && lk.visibility === 'open' ? 'hidden' : '';
+      var lk = window.lorikeet, btn = lk && lk.$floatingImageButton, frame = lk && lk.$iframeContainer;
+      var chatOpen = !!lk && (lk.status === 'open' ||
+        (!!frame && !!frame.getBoundingClientRect && frame.getBoundingClientRect().height > 0));
+      bar.style.visibility = barTop !== null && chatOpen ? 'hidden' : '';
       if (!btn || !btn.getBoundingClientRect) return;
       var base = btn.getBoundingClientRect().bottom + lkShift;
       var shift = barTop !== null && base > barTop - 12 ? Math.round(base - barTop + 12) : 0;
