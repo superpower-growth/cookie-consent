@@ -19,6 +19,19 @@
   var EXPIRES_DAYS = 180;
   var SOURCE = '/'; // page that holds the [fs-cc] components (fs-cc-source equivalent)
   var CATEGORIES = ['analytics', 'marketing', 'personalization', 'uncategorized'];
+  var PRIVACY_URL = '/legal/privacy';
+
+  // Slim bottom-bar banner. On for staging hosts; ?cc_ui=bar|card overrides
+  // for the tab session so the bar can be previewed anywhere.
+  var BAR = (function () {
+    try {
+      var m = /[?&]cc_ui=(bar|card)\b/.exec(location.search || '');
+      if (m) sessionStorage.setItem('cc-ui', m[1]);
+      var pick = sessionStorage.getItem('cc-ui');
+      if (pick) return pick === 'bar';
+    } catch (e) {}
+    return /\.webflow\.io$|superpower-staging\.com$/.test(location.hostname);
+  })();
 
   // Common-sense domain → category map. Covers static tags AND scripts GTM
   // injects (Meta, LinkedIn, Snap, Bing, Impact live in GTM-PBS5NFXN).
@@ -194,6 +207,7 @@
   }
   function hide(el) {
     if (!el) return;
+    if (el.classList && el.classList.contains('cc-bar')) el.style.transform = 'translateY(100%)';
     el.style.opacity = '0';
     setTimeout(function () { el.style.display = 'none'; }, 400);
   }
@@ -263,6 +277,103 @@
       '</div></div></div>');
   }
 
+  var BAR_CSS =
+    '.cc-bar{position:fixed;left:0;right:0;bottom:0;z-index:998;display:flex;justify-content:center;' +
+    'background:#fff;border-top:1px solid #e4e4e7;color:#111;font-family:inherit;font-weight:400;' +
+    'transform:translateY(100%);opacity:0;' +
+    'transition:transform .45s cubic-bezier(.22,1,.36,1),opacity .3s ease,bottom .3s cubic-bezier(.22,1,.36,1)!important}' +
+    '.cc-bar_inner{display:flex;align-items:center;gap:1.5rem;width:100%;max-width:80rem;box-sizing:border-box;' +
+    'padding:.625rem 2.5rem calc(.625rem + env(safe-area-inset-bottom))}' +
+    '.cc-bar.is-lifted .cc-bar_inner{padding-bottom:.625rem}' +
+    '.cc-bar_text{flex:1;min-width:0;margin:0;font-size:.875rem;line-height:1.25rem;letter-spacing:-.1px;color:#71717a}' +
+    '.cc-bar_link{color:#111;text-decoration:underline;text-underline-offset:2px}' +
+    '.cc-bar_actions{display:flex;align-items:center;gap:.25rem;flex:none}' +
+    '.cc-bar_btn{font:inherit;font-weight:400;font-size:.875rem;line-height:1.25rem;letter-spacing:-.1px;margin:0;border:0;' +
+    'border-radius:5rem;padding:.5rem 1rem;cursor:pointer;transition:background-color .2s ease}' +
+    '.cc-bar_manage{background:transparent;color:#111}' +
+    '.cc-bar_manage:hover{background:#f4f4f5}' +
+    '.cc-bar_accept{background:#111;color:#fff;padding:.5rem 1.25rem}' +
+    '.cc-bar_accept:hover{background:#3f3f46}' +
+    '.cc-bar_btn:focus-visible,.cc-bar_link:focus-visible{outline:2px solid #111;outline-offset:2px}' +
+    '@media (max-width:767px){' +
+    '.cc-bar_inner{gap:.75rem;padding:.625rem 1rem calc(.625rem + env(safe-area-inset-bottom))}' +
+    '.cc-bar_text{font-size:.75rem;line-height:1rem}' +
+    '.cc-bar_btn{font-size:.75rem;line-height:1rem;padding:.625rem .75rem}' +
+    '.cc-bar_accept{padding:.625rem 1rem}}';
+
+  // Rebuild the banner node as a one-line bar. The node itself (and its
+  // [fs-cc] actions) stays, so every consent flow below is unchanged.
+  function buildBar(banner) {
+    var style = document.createElement('style');
+    style.textContent = BAR_CSS;
+    document.head.appendChild(style);
+    banner.className = 'cc-bar';
+    banner.setAttribute('role', 'region');
+    banner.setAttribute('aria-label', 'Cookie notice');
+    banner.innerHTML =
+      '<div class="cc-bar_inner">' +
+      '<p class="cc-bar_text">We use cookies to improve your experience. ' +
+      '<a class="cc-bar_link" href="' + PRIVACY_URL + '">Privacy Policy</a></p>' +
+      '<div class="cc-bar_actions">' +
+      '<button type="button" class="cc-bar_btn cc-bar_manage" fs-cc="open-preferences" data-lenis-stop="">Manage</button>' +
+      '<button type="button" class="cc-bar_btn cc-bar_accept" fs-cc="allow">Accept</button>' +
+      '</div></div>';
+    liftAboveStickyBars(banner);
+  }
+
+  // Never cover a sticky bottom CTA: sit on top of any full-width fixed bar
+  // touching the viewport bottom (e.g. .pep-sticky on peptide pages). The
+  // Lorikeet chat launcher is nudged above the bar instead, and the bar steps
+  // aside while the chat is open.
+  function liftAboveStickyBars(bar) {
+    var fixed = [], raf = 0, timer = 0, lkShift = 0;
+    function lorikeet(barTop) {
+      var lk = window.lorikeet, btn = lk && lk.$floatingImageButton;
+      bar.style.visibility = barTop !== null && lk && lk.visibility === 'open' ? 'hidden' : '';
+      if (!btn || !btn.getBoundingClientRect) return;
+      var base = btn.getBoundingClientRect().bottom + lkShift;
+      var shift = barTop !== null && base > barTop - 12 ? Math.round(base - barTop + 12) : 0;
+      if (shift === lkShift) return;
+      lkShift = shift;
+      // `translate` composes with whatever transform/bottom Lorikeet's own sync sets.
+      if (!/translate /.test(btn.style.transition)) {
+        btn.style.transition = (btn.style.transition ? btn.style.transition + ', ' : '') + 'translate .3s ease';
+      }
+      btn.style.translate = shift ? '0 -' + shift + 'px' : '';
+    }
+    function scan() {
+      fixed = Array.prototype.filter.call(document.querySelectorAll('body *'), function (el) {
+        return !bar.contains(el) && getComputedStyle(el).position === 'fixed';
+      });
+    }
+    function measure() {
+      raf = 0;
+      if (bar.style.display === 'none') { clearInterval(timer); timer = 0; lorikeet(null); return; }
+      var vh = window.innerHeight, vw = window.innerWidth, lift = 0;
+      var els = fixed.concat(Array.prototype.slice.call(document.querySelectorAll('[class*="sticky"]')));
+      for (var i = 0; i < els.length; i++) {
+        var el = els[i];
+        if (el === bar || el.closest('[fs-cc]')) continue;
+        var cs = getComputedStyle(el);
+        if (cs.position !== 'fixed' || cs.display === 'none' || cs.visibility === 'hidden' || +cs.opacity < 0.05) continue;
+        var r = el.getBoundingClientRect();
+        if (r.width < vw * 0.5 || r.height > vh * 0.4 || r.bottom < vh - 2 || r.top >= vh - 1) continue;
+        lift = Math.max(lift, Math.round(vh - r.top));
+      }
+      bar.style.bottom = lift ? lift + 'px' : '';
+      bar.classList.toggle('is-lifted', lift > 0);
+      lorikeet(vh - lift - bar.offsetHeight);
+    }
+    function queue() { if (!raf) raf = requestAnimationFrame(measure); }
+    scan();
+    setTimeout(scan, 2500);
+    setTimeout(scan, 7000);
+    window.addEventListener('scroll', queue, { passive: true });
+    window.addEventListener('resize', queue);
+    timer = setInterval(queue, 400);
+    queue();
+  }
+
   function initUI() {
     ensureComponents().then(setup);
   }
@@ -273,6 +384,7 @@
     var banner = document.querySelector('[fs-cc="banner"]');
     var prefs = document.querySelector('[fs-cc="preferences"]');
     var manager = document.querySelector('[fs-cc="manager"]');
+    if (BAR && banner && !initial) buildBar(banner);
 
     // Instant hide (no fade) before first reveal — kills the peeking sliver.
     [banner, prefs, manager].forEach(function (el) { if (el) el.style.display = 'none'; });
