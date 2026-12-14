@@ -21,8 +21,8 @@
   var CATEGORIES = ['analytics', 'marketing', 'personalization', 'uncategorized'];
   var PRIVACY_URL = '/legal/privacy';
 
-  // Slim bottom-bar banner. On for staging hosts; ?cc_ui=bar|card overrides
-  // for the tab session so the bar can be previewed anywhere.
+  // Slim bottom-bar banner, on everywhere since 1.0.8 (Gabriel GO 12-14).
+  // ?cc_ui=card|bar overrides for the tab session (QA / rollback preview).
   var BAR = (function () {
     try {
       var m = /[?&]cc_ui=(bar|card)\b/.exec(location.search || '');
@@ -30,7 +30,7 @@
       var pick = sessionStorage.getItem('cc-ui');
       if (pick) return pick === 'bar';
     } catch (e) {}
-    return /\.webflow\.io$|superpower-staging\.com$/.test(location.hostname);
+    return true;
   })();
 
   // Common-sense domain → category map. Covers static tags AND scripts GTM
